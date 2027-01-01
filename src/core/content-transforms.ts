@@ -3,10 +3,9 @@ import { ExtractProfile } from "../types";
 /**
  * Context for content transforms:
  *  - "selection": text selected by the user — all transforms apply
- *  - "heading":  a heading section extracted via heading-extractor — only
- *                normalizeHeadings applies; excludeFirstLine and
- *                firstLineAsHeading are skipped because the first line IS
- *                the heading itself and manipulating it would be confusing.
+ *  - "heading":  a heading section extracted via heading-extractor — the first
+ *                line IS the heading, so firstLineAsHeading only applies when
+ *                excludeFirstLine removed it (otherwise it would be duplicated).
  */
 export type TransformContext = "selection" | "heading";
 
@@ -19,7 +18,7 @@ export type TransformContext = "selection" | "heading";
  *  2. normalizeHeadings — promote heading levels so the shallowest is H1
  *  3. firstLineAsHeading — prepend the (original) first line as a heading
  *
- * Steps 1 and 3 are only executed in "selection" context.
+ * In "heading" context, step 3 only runs when step 1 removed the heading.
  * This ordering ensures the custom heading added in step 3 is never
  * re-normalized by step 2.
  */
@@ -32,8 +31,8 @@ export function applyContentTransforms(
 	const firstLine = lines[0] ?? "";
 	let body = content;
 
-	// Step 1: exclude first line (selection only)
-	if (ctx === "selection" && profile.excludeFirstLine) {
+	// Step 1: exclude first line (both contexts)
+	if (profile.excludeFirstLine) {
 		const rest = lines.slice(1).join("\n");
 		body = rest.replace(/^\n+/, "");
 	}
@@ -43,9 +42,11 @@ export function applyContentTransforms(
 		body = normalizeHeadingLevels(body);
 	}
 
-	// Step 3: prepend first line as heading (selection only, applied after
-	// normalization so the chosen level is immune to promotion)
-	if (ctx === "selection" && profile.firstLineAsHeading !== "none") {
+	// Step 3: prepend first line as heading (applied after normalization so the
+	// chosen level is immune to promotion). A heading section that still has its
+	// heading is left alone to avoid duplicating it.
+	const canPrependHeading = ctx === "selection" || profile.excludeFirstLine;
+	if (canPrependHeading && profile.firstLineAsHeading !== "none") {
 		const prefix = headingPrefix[profile.firstLineAsHeading];
 		const headingText = firstLine.replace(/^#+\s*/, "").trim();
 		if (headingText) {
